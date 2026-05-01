@@ -1,0 +1,237 @@
+// ===============================
+// META TRACKER + AUTO BUILD OPTIMIZER
+// ===============================
+
+const express = require("express");
+const axios = require("axios");
+const cheerio = require("cheerio");
+
+const app = express();
+const PORT = 3000;
+
+let cachedData = [];
+
+// ===============================
+// SCRAPER
+// ===============================
+async function fetchWeapons() {
+  try {
+    const { data } = await axios.get("https://killboard-1.com/eu/solo");
+    const $ = cheerio.load(data);
+
+    let weapons = [];
+
+    $("table tbody tr").each((i, el) => {
+      const name = $(el).find("td").eq(0).text().trim();
+      const winrate = parseFloat($(el).find("td").eq(2).text());
+      const usage = parseInt($(el).find("td").eq(3).text().replace(/[^0-9]/g, ""));
+
+      if (name) {
+        weapons.push({ name, winrate, usage });
+      }
+    });
+
+    return weapons;
+  } catch (err) {
+    console.error("Scraping error:", err.message);
+    return [];
+  }
+}
+
+// ===============================
+// BUILD OPTIMIZER (AUTO META LOGIC)
+// ===============================
+function generateBuild(weapon) {
+  const w = weapon.name.toLowerCase();
+
+  let build = {
+    weapon: weapon.name,
+    helmet: "Assassin Hood",
+    chest: "Cleric Robe",
+    boots: "Mage Sandals",
+    cape: "Fort Sterling Cape",
+    potion: "Invisibility Potion",
+    food: "Eel Stew",
+    playstyle: "kite"
+  };
+
+  // Adaptation intelligente selon arme
+  if (w.includes("bow") || w.includes("repeater") || w.includes("blaster")) {
+    build.playstyle = "kite/burst";
+  }
+
+  if (w.includes("dagger") || w.includes("deathgiver") || w.includes("bloodletter")) {
+    build.chest = "Hunter Jacket";
+    build.boots = "Assassin Shoes";
+    build.playstyle = "burst assassin";
+  }
+
+  if (w.includes("axe") || w.includes("sword") || w.includes("bear")) {
+    build.chest = "Mercenary Jacket";
+    build.boots = "Soldier Boots";
+    build.playstyle = "sustain brawler";
+  }
+
+  if (weapon.winrate > 70) {
+    build.potion = "Resistance Potion";
+  }
+
+  if (weapon.usage > 10000) {
+    build.cape = "Martlock Cape";
+  }
+
+  return build;
+}
+
+// ===============================
+// UPDATE LOOP
+// ===============================
+async function updateData() {
+  const data = await fetchWeapons();
+  if (data.length > 0) {
+    cachedData = data.map(w => ({
+      ...w,
+      build: generateBuild(w)
+    }));
+    console.log("Data updated with builds");
+  }
+}
+
+setInterval(updateData, 300000);
+updateData();
+
+// ===============================
+// API
+// ===============================
+app.get("/api/weapons", (req, res) => {
+  res.json(cachedData);
+});
+
+// ===============================
+// FRONTEND
+// ===============================
+app.get("/", (req, res) => {
+  res.send(`
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Meta + Builds</title>
+  <style>
+    body { font-family: Arial; background: #020617; color: white; }
+    h1 { text-align:center; color:#38bdf8; }
+    table { width: 90%; margin:auto; border-collapse: collapse; }
+    th, td { padding: 10px; border-bottom: 1px solid #1e293b; }
+    tr:hover { background: #0f172a; }
+    .build { font-size: 12px; color:#94a3b8; }
+    .S { color:#22c55e; }
+    .A { color:#eab308; }
+    .B { color:#ef4444; }
+  </style>
+</head>
+<body>
+
+<h1>🔥 META + AUTO BUILDS</h1>
+
+<table>
+<thead>
+<tr>
+<th>Weapon</th>
+<th>Winrate</th>
+<th>Usage</th>
+<th>Tier</th>
+<th>Build</th>
+</tr>
+</thead>
+<tbody id="table"></tbody>
+</table>
+
+<script>
+
+async function load() {
+
+&#x20; const res = await fetch('/api/weapons');
+
+&#x20; const data = await res.json();
+
+
+
+&#x20; const tbody = document.getElementById('table');
+
+&#x20; tbody.innerHTML = '';
+
+
+
+&#x20; data.forEach(w => {
+
+&#x20;   let tier = 'B';
+
+&#x20;   if (w.winrate > 70) tier = 'S';
+
+&#x20;   else if (w.winrate > 60) tier = 'A';
+
+
+
+&#x20;   const b = w.build;
+
+
+
+&#x20;   const row = `
+
+<tr>
+
+<td>${w.name}</td>
+
+<td>${w.winrate}%</td>
+
+<td>${w.usage}</td>
+
+<td class="${tier}">${tier}</td>
+
+<td class="build">
+
+Helmet: ${b.helmet}<br>
+
+Chest: ${b.chest}<br>
+
+Boots: ${b.boots}<br>
+
+Cape: ${b.cape}<br>
+
+Food: ${b.food}<br>
+
+Potion: ${b.potion}<br>
+
+Style: ${b.playstyle}
+
+</td>
+
+</tr>
+
+`;
+
+
+
+&#x20;   tbody.innerHTML += row;
+
+&#x20; });
+
+}
+
+
+
+setInterval(load, 10000);
+
+load();
+
+
+</body>
+</html>
+  `);
+});
+
+// ===============================
+// START
+// ===============================
+app.listen(PORT, () => {
+  console.log(`🚀 Meta Builder running http://localhost:${PORT}`);
+});
